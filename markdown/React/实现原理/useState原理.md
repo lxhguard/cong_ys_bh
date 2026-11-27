@@ -181,3 +181,111 @@ function App({ flag }) {
 - 问「为什么 setState 异步」→ dispatch 只入队，计算在下次渲染遍历 queue 时
 - 问「为什么 dispatch 稳定」→ 绑定的是 fiber+queue，与 state 值无关
 - 问「useState vs useReducer」→ 同一个 queue 机制，后者 reducer 可自定义、逻辑可收敛可测试
+
+---
+
+## 核心实现（20 行）
+
+```js
+let wipFiber = null;   // 正在渲染的组件实例（类比 fiber）
+let wipHookIndex = 0;  // 本次渲染走到了第几个 hook
+
+function createFiber(Component, props = {}, renderer = () => {}) {
+  return { Component, props, renderer, hooks: [] };   // hooks 按调用顺序存状态
+}
+
+function render(fiber) {
+  wipFiber = fiber;
+  wipHookIndex = 0;                                   // 每次渲染都从 0 开始
+  const ui = fiber.Component(fiber.props);            // 执行组件，hook 在里面被调用
+  fiber.renderer(ui);
+  wipFiber = null;
+}
+
+function useState(initial) {
+  const fiber = wipFiber;
+  if (!fiber) throw new Error('Invalid hook call：hook 只能在组件渲染中调用');
+
+  const index = wipHookIndex++;                       // ① 取序号，指针后移
+
+  if (!(index in fiber.hooks)) {                      // ② 首次渲染才初始化
+    fiber.hooks[index] = typeof initial === 'function' ? initial() : initial;
+  }
+
+  const setState = (action) => {                      // ③ 稳定的 setter
+    const prev = fiber.hooks[index];
+    const next = typeof action === 'function' ? action(prev) : action;
+    if (Object.is(next, prev)) return;                // ④ 值没变不重渲染
+    fiber.hooks[index] = next;
+    render(fiber);                                    // ⑤ 简易版：同步整体重渲染
+  };
+
+  return [fiber.hooks[index], setState];
+}
+```
+
+## 跑出来的三个结果（已实测）
+
+**① 多 Hook 各自独立**
+
+```text
+render → { count: 0, name: '小明', doubled: 0 }
+render → { count: 1, name: '小明', doubled: 2 }   // setCount(c => c + 1)
+render → { count: 2, name: '小明', doubled: 4 }   // 再来一次，函数式累加正确
+render → { count: 2, name: '小红', doubled: 4 }   // setName
+render → { count: 3, name: '小红', doubled: 6 }   // setCount(3)
+                           // 第二次 setCount(3) 相同值 → 不打印，bailout 生效
+```
+
+**② 写进 `if` 就串台**
+
+```text
+flag=true  → b = "B"
+flag=false → b = "A"        ← b 拿到了 A 的状态
+hooks 数组 = [ 'A', 'B' ]
+```
+
+**③ 把条件放进 hook 内部，顺序稳定**
+
+```text
+flag=true  → a="A", b="B"
+flag=false → a="A", b="B"
+```
+
+## 四个设计点（面试要主动说出来）
+
+| 设计 | 对应代码 | 为什么 |
+|---|---|---|
+| 状态按**序号**存 | `fiber.hooks[index]` | 没有 key，只能靠“你是第几个”定位 |
+| 每次渲染**重置指针** | `wipHookIndex = 0` | 保证同一个 Hook 每次落在同一个槽 |
+| 无实例就报错 | `if (!fiber) throw` | 对应 React 的 `Invalid hook call` |
+| setter 闭包记住序号 | `const index = ...` 被 `setState` 捕获 | 同一个 setter 反复调用都改对位置 |
+
+## 简易版 vs 真实 React
+
+| 维度 | 极简版 | React 18 |
+|---|---|---|
+| 存储结构 | 数组 | fiber 上的**单向链表**（`memoizedState`） |
+| 更新 | 直接改数组 | update 对象进**环形队列**，渲染时消费 |
+| 渲染时机 | `setState` 内同步重渲染 | 打 lane 标记，微任务里**批量合并**一次渲染 |
+| 相同值 | `Object.is` 直接 return | 先算 `eagerState`，命中则 bailout 不调度 |
+| 组件树 | 单组件 | 整棵 fiber 树 + 协调 |
+| 并发 | 无 | 可中断、可重放 |
+
+## 追问应对表
+
+| 追问 | 应答 |
+|---|---|
+| 为什么用数组不用 Map | 数组下标天然就是“顺序”，成本最低；Map 要 key，而 Hook 没有名字 |
+| setter 为什么不会失效 | 它闭包捕获的是 `index` 和 `fiber`，与当帧 state 无关——这也是 React 里 `dispatch` 引用稳定的原因 |
+| 怎么支持函数式更新 | setter 里判 `typeof action === 'function'`，把 `prev` 传进去，对应 `basicStateReducer` |
+| 怎么实现“相同值不渲染” | `Object.is` 比较，相同直接 return |
+| 怎么模拟批量更新 | 不在 setState 里立刻 render，改成打标记 + `queueMicrotask` 统一 flush |
+| 惰性初始化怎么体现 | `typeof initial === 'function' ? initial() : initial`，且只在首次执行 |
+
+## 一个容易被追问的细节
+
+演示三里 `flag` 从 `true` 变 `false`，`a` 仍然是 `"A"` —— 因为 **`useState` 的初始值只在首次渲染求值**，之后 state 独立存在。所以“把条件塞进初始化表达式”只保证**顺序安全**，不保证**值跟着条件变**。要让值跟随条件，得在 `useEffect` 里 `setState`，或者干脆不用 state。
+
+这段话讲出来，比只写出代码更能证明你真理解机制。
+
