@@ -44,8 +44,9 @@ python3 scripts/gen-docs-manifest.py
    - `file://`：动态插入 `docs-data.js` 整包（保证本地双击可用）  
    生成脚本仍产出整包，只改**加载时机**，不改生成格式。
 
-3. **压缩证件照（LCP）**  
-   `jianli-photo.jpg` 压到约 2x 展示尺寸（~224×296）与较小体积；`<img>` 带 `fetchpriority="high"`、`decoding="async"`。
+3. **证件照**  
+   展示仍由 CSS 固定为 `112×148` + `object-fit: cover`（不变形裁切）。  
+   **已恢复压缩前原图**（`1824×2241`）。此前用 `sips -z` 强行改像素比例会把脸拉长，已回滚；后续若再压体积，必须**等比缩放**（或先等比再 cover 裁切），禁止直接 `-z` 拉成盒子比例。`<img>` 仍带 `fetchpriority="high"`、`decoding="async"`。
 
 ### 刻意不做（控制改动面）
 
