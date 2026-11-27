@@ -4,9 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>刘鑫海 · 前端 · 简历</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23a33b24'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='16' fill='%23f6f3ec' font-family='serif'%3E刘%3C/text%3E%3C/svg%3E" />
   <style>
     :root {
@@ -6322,7 +6319,7 @@
           <p class="c-hero__role">P6 前端开发（WEB、跨端）</p>
           <p class="c-hero__lead">infj擅长沟通和换位思考，抗压能力强，有产品sense</p>
         </div>
-        <img class="c-hero__photo" src="jianli-photo.jpg" alt="刘鑫海证件照" width="112" height="148" />
+        <img class="c-hero__photo" src="jianli-photo.jpg" alt="刘鑫海证件照" width="112" height="148" decoding="async" fetchpriority="high" />
       </div>
       <ul class="c-hero__meta">
         <li>28 岁</li>
@@ -9966,7 +9963,6 @@ navigator.modelContext.clearContext();              // 清空全部</code></pre>
     </div>
   </div>
 
-  <script src="./docs-data.js"></script>
   <script>
     (function () {
       var workspace = document.querySelector(".js-workspace");
@@ -9982,6 +9978,35 @@ navigator.modelContext.clearContext();              // 清空全部</code></pre>
         return item.section;
       });
       var currentTab = "resume";
+      var ibmPlexFontsLoading = false;
+      var ibmPlexFontsLoaded = false;
+      var docsInitPromise = null;
+
+      function ensureIbmPlexFonts() {
+        if (ibmPlexFontsLoaded || ibmPlexFontsLoading) return;
+        ibmPlexFontsLoading = true;
+        var pre1 = document.createElement("link");
+        pre1.rel = "preconnect";
+        pre1.href = "https://fonts.googleapis.com";
+        var pre2 = document.createElement("link");
+        pre2.rel = "preconnect";
+        pre2.href = "https://fonts.gstatic.com";
+        pre2.crossOrigin = "anonymous";
+        var css = document.createElement("link");
+        css.rel = "stylesheet";
+        css.href =
+          "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap";
+        css.onload = function () {
+          ibmPlexFontsLoaded = true;
+          ibmPlexFontsLoading = false;
+        };
+        css.onerror = function () {
+          ibmPlexFontsLoading = false;
+        };
+        document.head.appendChild(pre1);
+        document.head.appendChild(pre2);
+        document.head.appendChild(css);
+      }
       /*
         顶栏 tab 注册表。新增 tab 时：
         1) HTML：.js-tab[data-tab] + .js-view[data-view][hidden]
@@ -10038,7 +10063,8 @@ navigator.modelContext.clearContext();              // 清空全部</code></pre>
       }
 
       // GitHub Pages / file://：浏览器不能列目录。
-      // 优先用 docs-data.js（脚本内嵌，双击本地 HTML 也能读）；其次 fetch docs-manifest.json。
+      // Docs 首次进入才加载：http(s) 先 fetch docs-manifest.json（再按需拉正文）；
+      // file:// 动态注入 docs-data.js 整包，保证双击本地也能读。
       var DOCS = {};
       var DOC_CONTENTS = {};
       var currentDocsPath = "";
@@ -11057,23 +11083,93 @@ navigator.modelContext.clearContext();              // 清空全部</code></pre>
         loadDocsByPaths(files);
       }
 
-      function initDocs() {
-        if (window.__DOCS_DATA__ && Array.isArray(window.__DOCS_DATA__.files)) {
-          initDocsFromBundle(window.__DOCS_DATA__);
-          return;
+      function showDocsLoading() {
+        var treeEl = document.querySelector(".js-docs-tree");
+        var bodyEl = document.querySelector(".js-docs-body");
+        var titleEl = document.querySelector(".js-docs-title");
+        if (treeEl && !treeEl.getAttribute("data-docs-ready")) {
+          treeEl.innerHTML = '<p class="c-docs__empty">文档加载中…</p>';
         }
+        if (titleEl && !titleEl.getAttribute("data-docs-ready")) {
+          titleEl.textContent = "加载中";
+        }
+        if (bodyEl && !bodyEl.getAttribute("data-docs-ready")) {
+          bodyEl.innerHTML = '<p class="c-docs__empty">正在加载学习笔记…</p>';
+        }
+      }
 
-        fetch("docs-manifest.json", { cache: "no-cache" })
-          .then(function (res) {
-            if (!res.ok) throw new Error("manifest fetch failed");
-            return res.json();
-          })
-          .then(function (data) {
-            initDocsFromBundle(data || {});
-          })
-          .catch(function () {
-            loadDocsByPaths([]);
-          });
+      function loadDocsDataScript() {
+        return new Promise(function (resolve, reject) {
+          if (window.__DOCS_DATA__ && Array.isArray(window.__DOCS_DATA__.files)) {
+            resolve(window.__DOCS_DATA__);
+            return;
+          }
+          var existing = document.querySelector('script[data-docs-data="1"]');
+          if (existing) {
+            existing.addEventListener("load", function () {
+              if (window.__DOCS_DATA__) resolve(window.__DOCS_DATA__);
+              else reject(new Error("docs-data missing after load"));
+            });
+            existing.addEventListener("error", function () {
+              reject(new Error("docs-data load failed"));
+            });
+            return;
+          }
+          var script = document.createElement("script");
+          script.src = "./docs-data.js";
+          script.async = true;
+          script.setAttribute("data-docs-data", "1");
+          script.onload = function () {
+            if (window.__DOCS_DATA__ && Array.isArray(window.__DOCS_DATA__.files)) {
+              resolve(window.__DOCS_DATA__);
+            } else {
+              reject(new Error("docs-data missing"));
+            }
+          };
+          script.onerror = function () {
+            reject(new Error("docs-data load failed"));
+          };
+          document.head.appendChild(script);
+        });
+      }
+
+      function initDocs() {
+        if (docsInitPromise) return docsInitPromise;
+
+        showDocsLoading();
+        var isHttp = location.protocol === "http:" || location.protocol === "https:";
+
+        docsInitPromise = (isHttp
+          ? fetch("docs-manifest.json", { cache: "no-cache" })
+              .then(function (res) {
+                if (!res.ok) throw new Error("manifest fetch failed");
+                return res.json();
+              })
+              .then(function (data) {
+                initDocsFromBundle(data || {});
+              })
+              .catch(function () {
+                return loadDocsDataScript().then(initDocsFromBundle);
+              })
+          : loadDocsDataScript()
+              .then(initDocsFromBundle)
+              .catch(function () {
+                loadDocsByPaths([]);
+              })
+        ).then(function () {
+          var treeEl = document.querySelector(".js-docs-tree");
+          var bodyEl = document.querySelector(".js-docs-body");
+          var titleEl = document.querySelector(".js-docs-title");
+          if (treeEl) treeEl.setAttribute("data-docs-ready", "1");
+          if (bodyEl) bodyEl.setAttribute("data-docs-ready", "1");
+          if (titleEl) titleEl.setAttribute("data-docs-ready", "1");
+        });
+
+        return docsInitPromise;
+      }
+
+      function ensureDocsReady() {
+        return initDocs();
       }
 
       function getHashId() {
@@ -11127,7 +11223,9 @@ navigator.modelContext.clearContext();              // 清空全部</code></pre>
           syncActiveToc();
         }
         if (nextTab === "docs") {
-          window.setTimeout(syncActiveDocsOutline, 0);
+          ensureDocsReady().then(function () {
+            window.setTimeout(syncActiveDocsOutline, 0);
+          });
         }
       }
 
@@ -11137,14 +11235,15 @@ navigator.modelContext.clearContext();              // 清空全部</code></pre>
 
         if (tab === "docs") {
           var docsPath = getDocsPathFromHash();
-          setTab("docs", { syncHash: false });
           if (docsPath) {
-            if (DOCS[docsPath]) {
-              setDocsFile(docsPath, { syncHash: false });
-            } else {
-              pendingDocsPath = docsPath;
-            }
+            pendingDocsPath = docsPath;
           }
+          setTab("docs", { syncHash: false });
+          ensureDocsReady().then(function () {
+            if (docsPath && DOCS[docsPath]) {
+              setDocsFile(docsPath, { syncHash: false });
+            }
+          });
           window.scrollTo({ top: 0 });
           return;
         }
@@ -11253,8 +11352,6 @@ navigator.modelContext.clearContext();              // 清空全部</code></pre>
           }
         }
       }
-
-      initDocs();
 
       var tocLocked = false;
       var tocLockTimer = null;
@@ -11657,6 +11754,9 @@ navigator.modelContext.clearContext();              // 清空全部</code></pre>
           ? document.getElementById(demoId)
           : document.getElementById("demo-ai-create");
         if (!shell) return;
+        if (shell.id === "demo-ai-teamspace") {
+          ensureIbmPlexFonts();
+        }
         demoShells.forEach(function (item) {
           if (item === shell) return;
           item.classList.remove("is-open");
