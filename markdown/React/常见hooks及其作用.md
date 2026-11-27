@@ -34,7 +34,15 @@ context 值一变，所有消费组件无条件重渲染 → 解法：把 value 
 ## 1.5 分钟面试话术
 
 > 
-> 我把常见 hooks 按职责分四类。**状态类**：useState 是函数组件的本地状态；当状态结构复杂、多个状态联动时升级 useReducer，把更新逻辑收敛成纯函数 reducer，dispatch 引用还天然稳定。**副作用类**：useEffect 替代生命周期，把挂载、更新、卸载的副作用聚合到一处，依赖数组控制执行时机，返回清理函数做卸载逻辑。**性能优化类**：useMemo 缓存计算结果、useCallback 缓存函数引用，核心都是保持引用稳定，配合 React.memo 让子组件跳过无谓重渲染；useRef 提供跨渲染持久、改动不触发渲染的可变引用，也用来拿 DOM。**共享类**：useContext 解决跨层级数据共享、避免 prop drilling，但它没有自己的更新机制，值一变所有消费组件都重渲染，所以高频变化场景要拆 context 或上状态管理。
+> 我把常见 hooks 按职责分四类。
+
+> **状态类**：useState 是函数组件的本地状态；当状态结构复杂、多个状态联动时升级 useReducer，把更新逻辑收敛成纯函数 reducer，dispatch 引用还天然稳定。
+
+> **副作用类**：useEffect 替代生命周期，把挂载、更新、卸载的副作用聚合到一处，依赖数组控制执行时机，返回清理函数做卸载逻辑。
+
+> **性能优化类**：useMemo 缓存计算结果、useCallback 缓存函数引用，核心都是保持引用稳定，配合 React.memo 让子组件跳过无谓重渲染；useRef 提供跨渲染持久、改动不触发渲染的可变引用，也用来拿 DOM。
+
+> **共享类**：useContext 解决跨层级数据共享、避免 prop drilling，但它没有自己的更新机制，值一变所有消费组件都重渲染，所以高频变化场景要拆 context 或上状态管理。
 
 下面这张分类记忆图配合背诵：
 
@@ -66,4 +74,110 @@ context 值一变，所有消费组件无条件重渲染 → 解法：把 value 
     追问速记：useReducer 管联动｜useCallback≈useMemo(()=&gt;fn)｜useRef 改值不渲染｜useEffect 空依赖闭包陷阱｜useContext 用 useMemo 包 value
   </div>
 </div>
+</html>
 ```
+
+---
+
+# 面试题：useEffect 空依赖闭包陷阱
+
+## 一句话本质
+
+**`[]` 让 effect 只执行一次，但 effect 函数体里的变量是在“首次渲染”那一刻被闭包捕获的——之后组件重渲染了几十次，effect 里读到的还是第一帧的旧值。**
+
+不是 effect “不更新”，而是**这段代码根本没有被重新创建过**。
+
+## 为什么会这样（三层机制）
+
+| 层 | 发生什么 |
+|---|---|
+| ① 闭包 | effect 的箭头函数在首次渲染时创建，函数体引用的 `count`/`theme` 是那一帧的变量绑定 |
+| ② effect 复用 | deps 用 `Object.is` 浅比较，`[]` 永远相等 → React 直接复用旧 effect 对象，**不重新调用 effect 创建函数** |
+| ③ 快照不可变 | 每次渲染的 props/state 是当帧快照，闭包里留住的只是第一次那份，不会“自动指向最新” |
+
+所以：**空依赖 = 冻结第一帧的变量视图**。
+
+## 两个最典型的现场
+
+### 现场 1：定时器读 state（面试最爱考）
+
+```jsx
+const [count, setCount] = useState(0)
+
+useEffect(() => {
+  const id = setInterval(() => {
+    setCount(count + 1)      // count 永远是 0 → 结果永远是 1
+  }, 1000)
+  return () => clearInterval(id)
+}, [])
+```
+
+现象：数字卡在 1 不动。因为每次执行 `count + 1` 用的都是首次渲染的 `count = 0`。
+
+### 现场 2：事件监听读 props
+
+```jsx
+useEffect(() => {
+  const onKey = () => console.log(theme)   // 永远是最初的 theme
+  window.addEventListener('keydown', onKey)
+  return () => window.removeEventListener('keydown', onKey)
+}, [])
+```
+
+切换主题后按键盘，打印的还是旧主题。
+
+**注意**：cleanup（返回的销毁函数）同样捕获旧值——它和 effect 创建于同一帧。
+
+## 为什么函数式 setState 能免疫
+
+```jsx
+setCount(c => c + 1)   // ✅ 不读闭包里的 count
+```
+
+`c` 是 **React 在调度时传入的最新 state**，函数式更新把“读取”交给了 React，绕开了闭包。这是最轻的修法。
+
+## 四种解法对比
+
+| 解法 | 写法 | 优点 | 代价 |
+|---|---|---|---|
+| ① 补全依赖 | `}, [count])` | 最符合直觉，eslint 也推荐 | **副作用反复重建**：定时器被 clear 再建、监听反复解绑绑定，可能丢中间状态 |
+| ② 函数式更新 | `setCount(c => c + 1)` | 只针对 setState，零成本 | 只能用于 setState，读 props 无效 |
+| ③ `useRef` 存最新值 | `ref.current = value` + effect 内读 `ref.current` | 副作用只建一次，又能读最新值 | 多一层间接，容易忘记同步 `.current` |
+| ④ `useEffectEvent`（React 19 实验） | 把读最新值的逻辑包成事件 | 官方方案，语义清晰 | **你们项目 React 16 用不了**，只能当知识储备 |
+
+**推荐顺序**：能改函数式更新就改 → 需要读 props/多个值就上 `useRef` → 副作用必须随值重建才补依赖。
+
+```jsx
+// useRef 标准写法
+const themeRef = useRef(theme)
+themeRef.current = theme          // 每次渲染同步最新值
+
+useEffect(() => {
+  const onKey = () => console.log(themeRef.current)  // 读 ref，永远最新
+  window.addEventListener('keydown', onKey)
+  return () => window.removeEventListener('keydown', onKey)
+}, [])
+```
+
+## 什么时候空依赖是对的
+
+不是所有 `[]` 都是坑。**真正“只做一次、且不依赖任何变化值”的副作用**，空依赖完全正确：
+
+| 场景 | 是否合理 |
+|---|---|
+| 挂载第三方 SDK / 初始化图表实例 | ✅ 合理 |
+| 订阅全局事件总线、注册埋点 | ✅ 合理（但回调里读变化值要用 ref） |
+| 组件卸载时清理 | ✅ 合理 |
+| 定时器里读 state | ❌ 陷阱 |
+| 监听里读 props | ❌ 陷阱 |
+
+判断标准一句话：**effect 里有没有“会变的外部变量”？有就必须补依赖或用 ref；没有就 `[]`。**
+
+## 两个关联知识点（P7 加分）
+
+1. **依赖数组不是“变量清单”**：React 只做 `Object.is` 浅比较，不会追踪你用了哪些变量。漏写依赖不会被运行时发现，只能靠 `eslint-plugin-react-hooks` 的 `exhaustive-deps` 静态检查。
+2. **这不是 useEffect 独有的问题**：任何“被缓存起来、但捕获了渲染快照”的回调都有——`setTimeout`、`addEventListener`、WebSocket onmessage、第三方库的事件回调。本质是**闭包快照**，不是 Hook 的锅。
+
+## 面试话术（40 秒）
+
+> 空依赖闭包陷阱的根因是 effect 只在首次渲染创建一次，`[]` 让 deps 永不变，React 就复用旧 effect，函数体里引用的 state/props 被冻结在第一帧。典型表现是定时器里 `setCount(count + 1)` 永远得到 1。修法分三档：能函数式更新就 `setCount(c => c + 1)`；需要读 props 或多个值就用 ref 存最新值，让副作用只建一次；只有副作用本身必须随值重建时才补依赖，但要接受重建成本。
