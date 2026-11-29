@@ -5,6 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>刘鑫海 · 前端 · 简历</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23a33b24'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='16' fill='%23f6f3ec' font-family='serif'%3E刘%3C/text%3E%3C/svg%3E" />
+  <!--
+    首屏 boot：在解析大段简历 HTML / 底部路由脚本之前，按 hash 决定 tab。
+    避免 #docs / #time 先闪一下「简历」再切过去。底部 applyHashRoute 跑完后加 .is-booted，本段 CSS 失效。
+  -->
+  <script>
+    (function () {
+      var hash = (location.hash || "").replace(/^#/, "");
+      var tab = "resume";
+      if (hash === "time") tab = "time";
+      else if (hash === "docs" || hash.indexOf("docs/") === 0) tab = "docs";
+      document.documentElement.setAttribute("data-boot-tab", tab);
+      if (tab === "time") document.title = "刘鑫海 · 前端 · 工作时间线";
+      else if (tab === "docs") document.title = "刘鑫海 · 前端 · 学习";
+    })();
+  </script>
   <style>
     :root {
       --paper: #f7f4ee;
@@ -29,6 +44,13 @@
     html {
       scroll-behavior: smooth;
       scroll-padding-top: 72px;
+      /*
+        简历/时间线有经典滚动条；学习页 body overflow:hidden 会卸掉它，
+        视口瞬间变宽 → 居中的 .c-topbar__inner 重算，左上「刘鑫海」横跳。
+        overflow-y:scroll 始终占住滚动条槽，与简历顶栏左右对齐。
+      */
+      overflow-y: scroll;
+      scrollbar-gutter: stable;
     }
 
     body {
@@ -176,8 +198,10 @@
       align-items: stretch;
     }
 
+    /* 学习页锁住整页滚动；配合 html scrollbar-gutter，卸滚动条时顶栏宽度仍与简历对齐 */
     body:has(.l-workspace.is-docs) {
       overflow: hidden;
+      scrollbar-gutter: stable;
     }
 
     .l-workspace.is-time .c-toc,
@@ -226,6 +250,62 @@
     */
     .js-view[hidden] {
       display: none !important;
+    }
+
+    /*
+      Boot 期（html 尚无 .is-booted）按 data-boot-tab 显隐，挡住「先画简历再切 tab」。
+      底部 setTab 写好 hidden / workspace class 后打上 .is-booted，以下规则全部退役。
+    */
+    html:not(.is-booted)[data-boot-tab="time"] #view-resume,
+    html:not(.is-booted)[data-boot-tab="docs"] #view-resume,
+    html:not(.is-booted)[data-boot-tab="resume"] #view-time,
+    html:not(.is-booted)[data-boot-tab="resume"] #view-docs,
+    html:not(.is-booted)[data-boot-tab="time"] #view-docs,
+    html:not(.is-booted)[data-boot-tab="docs"] #view-time {
+      display: none !important;
+    }
+
+    html:not(.is-booted)[data-boot-tab="time"] #view-time {
+      display: block !important;
+    }
+
+    html:not(.is-booted)[data-boot-tab="docs"] #view-docs {
+      display: grid !important;
+    }
+
+    html:not(.is-booted)[data-boot-tab="time"] .js-workspace {
+      grid-template-columns: minmax(0, var(--sheet));
+    }
+
+    html:not(.is-booted)[data-boot-tab="docs"] .js-workspace {
+      grid-template-columns: minmax(0, 1fr);
+      max-width: none;
+      width: 100%;
+      padding: 0;
+      align-items: stretch;
+    }
+
+    html:not(.is-booted)[data-boot-tab="time"] .c-toc,
+    html:not(.is-booted)[data-boot-tab="docs"] .c-toc {
+      display: none;
+    }
+
+    html:not(.is-booted)[data-boot-tab="docs"] body {
+      overflow: hidden;
+    }
+
+    html:not(.is-booted)[data-boot-tab="time"] .c-topbar__tab[data-tab="resume"].is-active,
+    html:not(.is-booted)[data-boot-tab="docs"] .c-topbar__tab[data-tab="resume"].is-active {
+      color: var(--muted);
+      font-weight: inherit;
+      border-bottom-color: transparent;
+    }
+
+    html:not(.is-booted)[data-boot-tab="time"] .c-topbar__tab[data-tab="time"],
+    html:not(.is-booted)[data-boot-tab="docs"] .c-topbar__tab[data-tab="docs"] {
+      color: var(--accent);
+      font-weight: 600;
+      border-bottom-color: var(--accent);
     }
 
     .l-sheet {
@@ -6320,6 +6400,16 @@
           <p class="c-hero__lead">infj擅长沟通和换位思考，抗压能力强，有产品sense</p>
         </div>
         <img class="c-hero__photo" src="jianli-photo.jpg" alt="刘鑫海证件照" width="112" height="148" decoding="async" fetchpriority="high" />
+        <script>
+          /* 非简历 URL：立刻降级证件照，避免抢带宽挡住学习/时间线首屏 */
+          (function () {
+            if (document.documentElement.getAttribute("data-boot-tab") === "resume") return;
+            var img = document.currentScript && document.currentScript.previousElementSibling;
+            if (!img || img.tagName !== "IMG") return;
+            img.removeAttribute("fetchpriority");
+            img.loading = "lazy";
+          })();
+        </script>
       </div>
       <ul class="c-hero__meta">
         <li>28 岁</li>
@@ -11202,6 +11292,7 @@ navigator.modelContext.clearContext();              // 清空全部</code></pre>
         var meta = TABS[tab] || TABS[DEFAULT_TAB];
         var nextTab = TABS[tab] ? tab : DEFAULT_TAB;
         currentTab = nextTab;
+        document.documentElement.setAttribute("data-boot-tab", nextTab);
         tabButtons.forEach(function (button) {
           var isActive = button.getAttribute("data-tab") === nextTab;
           button.classList.toggle("is-active", isActive);
@@ -11226,13 +11317,17 @@ navigator.modelContext.clearContext();              // 清空全部</code></pre>
           syncTabHash(nextTab);
         }
         if (nextTab === "resume") {
+          document.title = "刘鑫海 · 前端 · 简历";
           syncActiveToc();
-        }
-        if (nextTab === "docs") {
+        } else if (nextTab === "time") {
+          document.title = "刘鑫海 · 前端 · 工作时间线";
+        } else if (nextTab === "docs") {
+          document.title = "刘鑫海 · 前端 · 学习";
           ensureDocsReady().then(function () {
             window.setTimeout(syncActiveDocsOutline, 0);
           });
         }
+        document.documentElement.classList.add("is-booted");
       }
 
       function applyHashRoute() {
