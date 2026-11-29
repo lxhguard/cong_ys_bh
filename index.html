@@ -44,13 +44,8 @@
     html {
       scroll-behavior: smooth;
       scroll-padding-top: 72px;
-      /*
-        简历/时间线有经典滚动条；学习页 body overflow:hidden 会卸掉它，
-        视口瞬间变宽 → 居中的 .c-topbar__inner 重算，左上「刘鑫海」横跳。
-        overflow-y:scroll 始终占住滚动条槽，与简历顶栏左右对齐。
-      */
-      overflow-y: scroll;
-      scrollbar-gutter: stable;
+      overflow-x: hidden;
+      overflow-y: auto;
     }
 
     body {
@@ -60,7 +55,38 @@
       font-family: var(--sans);
       font-size: 16px;
       line-height: 1.7;
+      /*
+        100vw 含滚动条槽位：经典滚动条叠在右缘之上，不挤内容宽；
+        学习页卸掉滚动条时顶栏也不会因视口变宽而横跳。
+      */
+      width: 100vw;
       overflow-x: clip;
+    }
+
+    /* 浮层细滚动条：透明轨道，尽量不抢布局宽度 */
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: rgba(28, 25, 22, 0.35) transparent;
+    }
+
+    *::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    *::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    *::-webkit-scrollbar-thumb {
+      background-color: rgba(28, 25, 22, 0.28);
+      border-radius: 999px;
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+
+    *::-webkit-scrollbar-thumb:hover {
+      background-color: rgba(28, 25, 22, 0.45);
     }
 
     ::selection {
@@ -198,10 +224,9 @@
       align-items: stretch;
     }
 
-    /* 学习页锁住整页滚动；配合 html scrollbar-gutter，卸滚动条时顶栏宽度仍与简历对齐 */
+    /* 学习页锁住整页滚动；顶栏防抖靠 body width:100vw，不再预留滚动条槽 */
     body:has(.l-workspace.is-docs) {
       overflow: hidden;
-      scrollbar-gutter: stable;
     }
 
     .l-workspace.is-time .c-toc,
