@@ -4,6 +4,40 @@
 
 手撕 EventEmitter 考的是**三个边界**：`once` 的自摘时机、`emit` 遍历要不要快照、`off` 能不能按函数精确移除。前面两个写错会出递归或“删了还在跑”，`off` 写错会连带 `once` 整个不可用。
 
+## 简易版
+
+我校招的时候经常背诵的版本
+
+```js
+class EventEmitter {
+    constructor() {
+        this.pool = {};
+    }
+    on(name, fn) {
+        this.pool[name] ?
+            this.pool[name].push(fn) : 
+            this.pool[name] = [fn]
+    }
+    emit(name, ...args) {
+        if (this.pool[name]) {
+            this.pool[name].forEach(cb => cb(...args))
+        }
+    }
+    off(name) {
+        if (this.pool[name]) {
+            delete this.pool[name]
+        }
+    }
+    once(name, fn) {
+        this.on(name, (...args) => {
+            fn(...args);
+            this.off(name)
+        })
+    }
+}
+```
+
+
 ## 完整实现（Map 版，推荐）
 
 ```js
